@@ -255,3 +255,9 @@ button:active{transform:scale(.97);}
 #lock-screen::before{content:''; position:absolute; width:44vmax; height:44vmax; left:-14vmax; bottom:-16vmax; background:radial-gradient(circle at 40% 40%, rgba(225,6,31,.34), rgba(143,4,19,0) 68%); filter:blur(30px); animation:blobDrift2 16s ease-in-out infinite;}
 #lock-screen::after{content:''; position:absolute; width:36vmax; height:36vmax; right:-10vmax; top:-12vmax; background:radial-gradient(circle at 55% 55%, rgba(240,21,48,.26), rgba(143,4,19,0) 68%); filter:blur(30px); animation:blobDrift1 13s ease-in-out infinite;}
 .lock-box{position:relative; z-index:1;}
+
+/* TV / remote navigation + instant badges */
+.tf-focus:not(input):not(textarea):not(select){outline:3px solid var(--red) !important; outline-offset:2px;}
+.card.tf-focus{transform:scale(1.05);}
+.instant-badge{background:var(--red); color:#fff; font-weight:700; padding:1px 7px; border-radius:4px; font-size:.78em; letter-spacing:.03em; white-space:nowrap;}
+.fetch-note{color:#e8b93c; font-size:.85em; margin-top:2px;}

@@ -485,6 +485,7 @@ async function loadStreams(type, videoId, label) {
   }
   zone.innerHTML = '';
   zone.appendChild(rowTitle('Streams - ' + label));
+  const adRows = [];
   results.forEach(({ addon, s }) => {
     const row = document.createElement('div'); row.className = 'stream';
     const name = (s.name || addon).trim();
@@ -516,7 +517,9 @@ async function loadStreams(type, videoId, label) {
     const ex = row.querySelector('.act-ext');
     if (ex) ex.onclick = () => window.crimson.openExternal(s.externalUrl);
     zone.appendChild(row);
+    if (s.infoHash) adRows.push({ row, hash: String(s.infoHash).toLowerCase() });
   });
+  markInstantStreams(zone, adRows);
 }
 
 /* Mouse wheel scrolls poster rows sideways */
@@ -1197,4 +1200,120 @@ function importSyncFile() {
     $('#sync-export').onclick = exportSyncFile;
     $('#sync-import').onclick = importSyncFile;
   };
+})();
+
+/* ---------- AllDebrid instant check ----------
+   Asks AllDebrid which of the listed torrents it already has cached.
+   Cached ones play instantly: they get an INSTANT badge and move to
+   the top of the list. The rest are marked as fetch-first. */
+async function adInstantMap(hashes) {
+  const q = new URLSearchParams();
+  q.set('agent', AD_AGENT);
+  q.set('apikey', me.adKey);
+  hashes.forEach((h) => q.append('magnets[]', 'magnet:?xt=urn:btih:' + h));
+  const res = await fetch(AD_API + '/magnet/instant?' + q.toString());
+  const data = await res.json();
+  if (!data || data.status !== 'success' || !data.data) return null;
+  const list = data.data.magnets || [];
+  const out = new Map();
+  (Array.isArray(list) ? list : []).forEach((m) => { if (m && m.hash) out.set(String(m.hash).toLowerCase(), !!m.instant); });
+  return out;
+}
+async function markInstantStreams(zone, adRows) {
+  if (!adRows.length || !me || !me.adKey) return;
+  const hashes = [...new Set(adRows.map((r) => r.hash))].slice(0, 20);
+  let map = null;
+  try { map = await adInstantMap(hashes); } catch (e) {}
+  if (!map) return;
+  const title = zone.querySelector('.row-title');
+  const instantRows = [];
+  adRows.forEach(({ row, hash }) => {
+    if (!map.has(hash)) return;
+    if (map.get(hash)) {
+      const nameEl = row.querySelector('.s-name');
+      if (nameEl && !row.dataset.instant) { row.dataset.instant = '1'; nameEl.innerHTML = '<span class="instant-badge">&#9889; INSTANT</span> ' + nameEl.innerHTML; }
+      instantRows.push(row);
+    } else {
+      const t = row.querySelector('.s-title');
+      if (t && !row.dataset.checked) { row.dataset.checked = '1'; t.innerHTML += '<div class="fetch-note">AllDebrid has to fetch this one first - not instant</div>'; }
+    }
+  });
+  for (let i = instantRows.length - 1; i >= 0; i--) {
+    if (title && title.nextSibling) zone.insertBefore(instantRows[i], title.nextSibling);
+    else zone.appendChild(instantRows[i]);
+  }
+}
+
+/* ---------- TV / remote spatial navigation ----------
+   Arrow keys (TV remotes, keyboards) move a visible focus box to the
+   nearest element in the direction pressed, instead of walking the
+   page in DOM order. Enter activates the focused card or row. */
+(function () {
+  const SEL = 'button, a[href], input, select, textarea, .card, .stream, .live-row, .file-row.clickable, .profile-pick, [tabindex]';
+  let lastFocus = null;
+  function isVisible(el) {
+    if (el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    const st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  function candidates() {
+    const list = [];
+    document.querySelectorAll(SEL).forEach((el) => {
+      if (!isVisible(el)) return;
+      if (!el.hasAttribute('tabindex') && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) el.setAttribute('tabindex', '-1');
+      list.push(el);
+    });
+    return list;
+  }
+  function setFocus(el) {
+    if (lastFocus) lastFocus.classList.remove('tf-focus');
+    lastFocus = el;
+    el.classList.add('tf-focus');
+    try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); }
+  }
+  function move(dir) {
+    const list = candidates();
+    if (!list.length) return;
+    const ae = document.activeElement;
+    const cur = ae && list.includes(ae) ? ae : (lastFocus && list.includes(lastFocus) ? lastFocus : null);
+    if (!cur) { setFocus(list[0]); return; }
+    const cr = cur.getBoundingClientRect();
+    const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+    let best = null, bestScore = Infinity;
+    list.forEach((el) => {
+      if (el === cur) return;
+      const r = el.getBoundingClientRect();
+      const px = r.left + r.width / 2, py = r.top + r.height / 2;
+      const dx = px - cx, dy = py - cy;
+      let primary, secondary;
+      if (dir === 'right') { if (dx <= 6) return; primary = dx; secondary = Math.abs(dy); }
+      else if (dir === 'left') { if (dx >= -6) return; primary = -dx; secondary = Math.abs(dy); }
+      else if (dir === 'down') { if (dy <= 6) return; primary = dy; secondary = Math.abs(dx); }
+      else { if (dy >= -6) return; primary = -dy; secondary = Math.abs(dx); }
+      const score = primary + secondary * 2.5;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) setFocus(best);
+  }
+  document.addEventListener('keydown', (e) => {
+    const ae = document.activeElement;
+    const tag = ae ? ae.tagName : '';
+    const typing = (tag === 'INPUT' && !/^(button|checkbox|radio|range)$/i.test(ae.type || '')) || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (typing) return;
+    const dirMap = { ArrowRight: 'right', ArrowLeft: 'left', ArrowDown: 'down', ArrowUp: 'up' };
+    if (dirMap[e.key]) { e.preventDefault(); move(dirMap[e.key]); return; }
+    if (e.key === 'Enter' && ae && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(tag) && ae.classList &&
+        (ae.classList.contains('card') || ae.classList.contains('stream') || ae.classList.contains('live-row') || ae.classList.contains('file-row') || ae.classList.contains('profile-pick'))) {
+      e.preventDefault();
+      ae.click();
+    }
+  });
+  document.addEventListener('focusin', (e) => {
+    if (lastFocus && lastFocus !== e.target) lastFocus.classList.remove('tf-focus');
+    lastFocus = e.target;
+    if (e.target && e.target.classList) e.target.classList.add('tf-focus');
+  });
 })();
