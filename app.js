@@ -629,6 +629,8 @@ function playInWebPlayer(url, title, ctx, resumeAt) {
   const vid = $('#player');
   const msg = $('#player-msg');
   msg.classList.add('hidden'); msg.textContent = '';
+  const vlcBtn = $('#player-vlc');
+  if (vlcBtn) vlcBtn.onclick = () => { window.location.href = 'vlc://' + url; };
   Array.from(vid.querySelectorAll('track')).forEach((t) => t.remove());
   showView('player');
   try { const fp = vid.requestFullscreen && vid.requestFullscreen(); if (fp && fp.catch) fp.catch(() => {}); } catch (e) {}
@@ -649,7 +651,7 @@ function playInWebPlayer(url, title, ctx, resumeAt) {
   }
   vid.onloadedmetadata = () => { if (resumeAt && resumeAt > 5 && vid.duration && resumeAt < vid.duration - 10) vid.currentTime = resumeAt; };
   vid.onerror = () => {
-    msg.innerHTML = 'This file would not play in the built-in player. This is common with 4K, MKV and HEVC files.';
+    msg.innerHTML = 'This file would not play in the browser player. This is common with 4K, MKV and HEVC files - tap <b>Open in VLC</b> below and it will play there.';
     msg.classList.remove('hidden');
   };
   let lastSave = 0;
@@ -667,7 +669,7 @@ function playInWebPlayer(url, title, ctx, resumeAt) {
     const v2 = $('#player');
     if (!v2 || v2.paused || v2.currentTime < 2) return;
     if (typeof v2.webkitAudioDecodedByteCount === 'number' && v2.webkitAudioDecodedByteCount === 0 && !audioGraph) {
-      msg.innerHTML = 'This one is playing with <b>no sound</b> in the built-in player - its audio track (usually AC3 or DTS) cannot be decoded here. The TorrFlix player handles it; if it did not open, check your connection and press Play again.';
+      msg.innerHTML = 'This one is playing with <b>no sound</b> in the browser player - its audio track (usually AC3 or DTS) cannot be decoded here. Tap <b>Open in VLC</b> below and it will play with sound.';
       msg.classList.remove('hidden');
     }
   }, 5000);
@@ -736,8 +738,15 @@ async function adPlayMagnet(magnet, label, ctx, btn) {
     if (!links.length) throw new Error('No files came back from AllDebrid');
     const videoExt = /\.(mkv|mp4|avi|mov|m4v|webm|ts)$/i;
     links.sort((a, b) => (b.size || 0) - (a.size || 0));
-    const pick = links.find((l) => videoExt.test(l.filename || '')) || links[0];
-    if (links.length > 1) toast('Picked the biggest video file: ' + (pick.filename || ''));
+    const vids = links.filter((l) => videoExt.test(l.filename || ''));
+    let pick = vids[0] || links[0];
+    if (!(window.crimson && window.crimson.playPlayer) && vids.length > 1) {
+      // Browser player (phone/web): the biggest file is usually an MKV/HEVC a
+      // browser cannot decode. Prefer the biggest browser-friendly MP4 instead.
+      const friendly = vids.filter((l) => /\.mp4$/i.test(l.filename || '') && !/hevc|x265|h\.?265|2160p|\b4k\b/i.test(l.filename || ''));
+      if (friendly.length) { pick = friendly[0]; toast('Picked the browser-friendly file: ' + (pick.filename || '')); }
+      else toast('Picked the biggest video file: ' + (pick.filename || ''));
+    } else if (links.length > 1) toast('Picked the biggest video file: ' + (pick.filename || ''));
     const un = await adGet('/link/unlock', { link: pick.link });
     playUrl(un.link, label, ctx);
   } catch (e) {
