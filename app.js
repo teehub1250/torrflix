@@ -741,6 +741,8 @@ async function adFetchMagnetLinks(magnet, btn) {
 
 async function adPlayMagnet(magnet, label, ctx, btn) {
   if (needKey()) return;
+  const hm = /btih:([a-f0-9]{40})/i.exec(magnet || '');
+  if (hm) adPlayingHashes.add(hm[1].toLowerCase());
   const old = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Sending to AllDebrid...'; }
   try {
@@ -1213,22 +1215,38 @@ function importSyncFile() {
    Asks AllDebrid which of the listed torrents it already has cached.
    Cached ones play instantly: they get an INSTANT badge and move to
    the top of the list. The rest are marked as fetch-first. */
+/* AllDebrid removed its instant-availability endpoint, so the only
+   way to tell if a torrent is cached is to upload the magnet and read
+   its status: cached ones come back Ready right away. Uploading an
+   uncached magnet starts AllDebrid fetching it, so misses are deleted
+   again straight away to keep the account clean. */
+const adPlayingHashes = new Set();
+async function adProbeOne(hash) {
+  const up = await adGet('/magnet/upload', { 'magnets[]': 'magnet:?xt=urn:btih:' + hash });
+  const m = (up.magnets || [])[0];
+  if (!m || m.error) return null;
+  if (m.ready) return true;
+  let ready = false;
+  try {
+    const raw = await adGet('/magnet/status', { id: m.id }, AD_API41);
+    const st = raw && raw.magnets ? (Array.isArray(raw.magnets) ? raw.magnets[0] : raw.magnets) : raw;
+    ready = !!st && (st.statusCode === 4 || st.status === 'Ready');
+  } catch (e) {}
+  if (!ready && !adPlayingHashes.has(hash)) {
+    try { await adGet('/magnet/delete', { id: m.id }); } catch (e) {}
+  }
+  return ready;
+}
 async function adInstantMap(hashes) {
-  const q = new URLSearchParams();
-  q.set('agent', AD_AGENT);
-  q.set('apikey', me.adKey);
-  hashes.forEach((h) => q.append('magnets[]', 'magnet:?xt=urn:btih:' + h));
-  const res = await fetch(AD_API + '/magnet/instant?' + q.toString());
-  const data = await res.json();
-  if (!data || data.status !== 'success' || !data.data) return null;
-  const list = data.data.magnets || [];
   const out = new Map();
-  (Array.isArray(list) ? list : []).forEach((m) => { if (m && m.hash) out.set(String(m.hash).toLowerCase(), !!m.instant); });
+  for (const h of hashes) {
+    try { const r = await adProbeOne(h); if (r !== null) out.set(h, r); } catch (e) {}
+  }
   return out;
 }
 async function markInstantStreams(zone, adRows) {
   if (!adRows.length || !me || !me.adKey) return;
-  const hashes = [...new Set(adRows.map((r) => r.hash))].slice(0, 20);
+  const hashes = [...new Set(adRows.map((r) => r.hash))].slice(0, 6);
   let map = null;
   try { map = await adInstantMap(hashes); } catch (e) {}
   const title = zone.querySelector('.row-title');
@@ -1375,3 +1393,15 @@ async function markInstantStreams(zone, adRows) {
     }
   }, true);
 })();
+
+/* ---------- Android TV app Back button ----------
+   The TV shell asks the app to step back one screen; returning false
+   means "at the home screen, go ahead and exit". */
+window.TorrFlixBack = function () {
+  const vis = (id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); };
+  if (vis('view-player')) { const b = $('#player-back'); if (b) { b.click(); return true; } }
+  if (vis('view-detail')) { const b = $('#back-btn'); if (b) { b.click(); return true; } }
+  const others = ['view-browse', 'view-library', 'view-debrid', 'view-settings', 'view-upcoming', 'view-livetv'];
+  if (others.some(vis)) { showView('home'); renderHome(); return true; }
+  return false;
+};
