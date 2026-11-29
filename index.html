@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#050505">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src https: data:; media-src https: blob:; connect-src https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; img-src https: data:; media-src https: blob:; connect-src https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;">
 <title>TorrFlix</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -63,6 +63,7 @@
         <div id="player-title" class="player-title"></div>
       </div>
       <video id="player" controls autoplay></video>
+      <div id="player-osd" class="player-osd hidden"></div>
       <div id="player-msg" class="player-msg hidden"></div>
       <div class="player-actions">
         <button id="player-copy" class="red-btn">Copy stream link</button>

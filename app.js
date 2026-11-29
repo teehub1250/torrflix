@@ -558,6 +558,12 @@ async function attachSubtitles(vid, type, videoId) {
         track.src = blobUrl;
         if (i === 0) track.default = true;
         vid.appendChild(track);
+        if (i === 0) {
+          const enable = () => { try { Array.from(vid.textTracks).forEach((tt, j) => { tt.mode = j === 0 ? 'showing' : 'hidden'; }); } catch (e) {} };
+          track.addEventListener('load', enable);
+          setTimeout(enable, 600);
+          setTimeout(enable, 2000);
+        }
       } catch (e) { /* subtitle fetch failed, carry on without it */ }
     }
   } catch (e) {}
@@ -665,6 +671,7 @@ function playInWebPlayer(url, title, ctx, resumeAt) {
     logHistory(url, title, ctx, vid.currentTime, vid.duration || 0);
   };
   if (ctx) attachSubtitles(vid, ctx.type, ctx.videoId);
+  vid.onclick = () => { if (vid.paused) vid.play().catch(() => {}); else vid.pause(); };
   vid.play().catch(() => {});
   const myPlay = currentPlay;
   setTimeout(() => {
@@ -1224,8 +1231,14 @@ async function markInstantStreams(zone, adRows) {
   const hashes = [...new Set(adRows.map((r) => r.hash))].slice(0, 20);
   let map = null;
   try { map = await adInstantMap(hashes); } catch (e) {}
-  if (!map) return;
   const title = zone.querySelector('.row-title');
+  if (!map || map.size === 0) {
+    const n = document.createElement('div');
+    n.className = 'fetch-note';
+    n.textContent = 'Could not check which streams are instant right now.';
+    if (title && title.after) title.after(n); else zone.appendChild(n);
+    return;
+  }
   const instantRows = [];
   adRows.forEach(({ row, hash }) => {
     if (!map.has(hash)) return;
@@ -1316,4 +1329,49 @@ async function markInstantStreams(zone, adRows) {
     lastFocus = e.target;
     if (e.target && e.target.classList) e.target.classList.add('tf-focus');
   });
+})();
+
+/* ---------- player remote / keyboard controls ----------
+   While the player is open the remote drives the video itself:
+   Left/Right seek 30s, Up/Down volume, OK/Enter/Space play-pause,
+   Back exits. Runs in the capture phase so menu navigation stays
+   out of the player's way. */
+(function () {
+  let osdTimer = null;
+  function playerOpen() { const v = $('#view-player'); return v && !v.classList.contains('hidden'); }
+  function osd(text) {
+    const o = $('#player-osd');
+    if (!o) return;
+    o.textContent = text;
+    o.classList.remove('hidden');
+    clearTimeout(osdTimer);
+    osdTimer = setTimeout(() => o.classList.add('hidden'), 1300);
+  }
+  function fmtT(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(x).padStart(2, '0');
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!playerOpen()) return;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    const vid = $('#player');
+    if (!vid) return;
+    const k = e.key;
+    if (k === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); try { vid.currentTime = Math.min((vid.duration || 0) - 1, vid.currentTime + 30); } catch (err) {} osd('+30s  ' + fmtT(vid.currentTime)); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); try { vid.currentTime = Math.max(0, vid.currentTime - 30); } catch (err) {} osd('-30s  ' + fmtT(vid.currentTime)); }
+    else if (k === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); vid.muted = false; vid.volume = Math.min(1, Math.round((vid.volume + 0.1) * 10) / 10); osd('Volume ' + Math.round(vid.volume * 100) + '%'); }
+    else if (k === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); vid.volume = Math.max(0, Math.round((vid.volume - 0.1) * 10) / 10); osd('Volume ' + Math.round(vid.volume * 100) + '%'); }
+    else if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') {
+      if (ae && ae.tagName === 'BUTTON') return;
+      e.preventDefault(); e.stopPropagation();
+      if (vid.paused) { vid.play().catch(() => {}); osd('Play'); } else { vid.pause(); osd('Paused'); }
+    }
+    else if (k === 'Escape' || k === 'Backspace' || k === 'BrowserBack' || k === 'MediaStop') {
+      e.preventDefault(); e.stopPropagation();
+      const b = $('#player-back');
+      if (b) b.click();
+    }
+  }, true);
 })();

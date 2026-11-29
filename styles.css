@@ -261,3 +261,7 @@ button:active{transform:scale(.97);}
 .card.tf-focus{transform:scale(1.05);}
 .instant-badge{background:var(--red); color:#fff; font-weight:700; padding:1px 7px; border-radius:4px; font-size:.78em; letter-spacing:.03em; white-space:nowrap;}
 .fetch-note{color:#e8b93c; font-size:.85em; margin-top:2px;}
+
+/* Player on-screen readout */
+.player-osd{position:absolute; left:50%; bottom:12%; transform:translateX(-50%); background:rgba(0,0,0,.82); color:#fff; font-size:1.35rem; font-weight:600; padding:10px 22px; border-radius:8px; pointer-events:none; z-index:40;}
+#view-player{position:relative;}
