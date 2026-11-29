@@ -212,8 +212,9 @@ async function renderHome() {
       cont.slice(0, 12).forEach((h) => {
         const d = document.createElement('div'); d.className = 'card wide';
         d.innerHTML = '<img loading="lazy" src="' + esc(h.poster) + '" alt=""><div class="c-name">' + esc(h.name) + '</div>' +
+          (h.type === 'series' && h.videoId ? '<div class="ep-n">' + esc(epLabelFromVideoId(h.videoId)) + '</div>' : '') +
           '<div class="progress"><div style="width:' + Math.round((h.progress / h.duration) * 100) + '%"></div></div>';
-        d.onclick = () => playUrl(h.streamUrl, h.name, { id: h.id, type: h.type, videoId: h.videoId, name: h.name, poster: h.poster }, h.progress);
+        d.onclick = () => { if (h.type === 'series' && h.id) openDetail('series', h.id); else playUrl(h.streamUrl, h.name, { id: h.id, type: h.type, videoId: h.videoId, name: h.name, poster: h.poster }, h.progress); };
         r.appendChild(d);
       });
       el.appendChild(r);
@@ -307,17 +308,18 @@ async function openDetail(type, id) {
     if (seasonGroups) {
       const sel = $('#season-sel');
       const epList = $('#ep-list');
+      const lw = lastWatchedFor(m.id);
       const renderSeason = (s) => {
         const eps = (seasonGroups[s] || []).slice().sort((a, b) => ((a.episode != null ? a.episode : a.number || 0) - (b.episode != null ? b.episode : b.number || 0)));
         epList.innerHTML = eps.map((v) => {
           const epn = v.episode != null ? v.episode : (v.number != null ? v.number : '');
-          return '<div class="ep-row"><div class="ep-t"><div>' + esc(v.name || v.title || ('Episode ' + epn)) + '</div>' +
+          return '<div class="ep-row"><div class="ep-t"><div>' + esc(v.name || v.title || ('Episode ' + epn)) + (lw && v.id === lw.videoId ? ' <span class="up-badge">LAST WATCHED</span>' : '') + '</div>' +
             '<div class="ep-n">S' + s + ' E' + epn + (v.released ? ' - ' + esc(String(v.released).slice(0, 10)) : '') + '</div></div>' +
             '<button class="red-btn small-btn ep-btn" data-vid="' + esc(v.id) + '" data-vname="' + esc((v.name || v.title || ('S' + s + ' E' + epn))) + '">Streams</button></div>';
         }).join('');
         epList.querySelectorAll('.ep-btn').forEach((b) => { b.onclick = () => loadStreams(m.type, b.dataset.vid, m.name + ' - ' + b.dataset.vname); });
       };
-      const firstSeason = seasonGroups[1] ? '1' : Object.keys(seasonGroups).sort((a, b) => a - b)[0];
+      const firstSeason = (lw && lw.season && seasonGroups[lw.season]) ? String(lw.season) : (seasonGroups[1] ? '1' : Object.keys(seasonGroups).sort((a, b) => a - b)[0]);
       sel.value = firstSeason;
       renderSeason(firstSeason);
       sel.onchange = () => renderSeason(sel.value);
@@ -1111,7 +1113,7 @@ document.querySelectorAll('.nav-btn').forEach((b) => {
   };
 });
 $('#back-btn').onclick = () => { if (lastListView === 'browse') { showView('browse'); } else { showView('home'); renderHome(); } };
-$('#player-back').onclick = () => { if (currentMeta) { openDetail(currentMeta.type, currentMeta.id); } else if (lastListView === 'livetv') { showView('livetv'); renderLiveTV(); } else if (lastListView === 'browse') { showView('browse'); } else { showView('home'); renderHome(); } };
+$('#player-back').onclick = () => { const ctx = currentPlay && currentPlay.ctx; if (ctx && ctx.id) { openDetail(ctx.type, ctx.id); } else if (currentMeta) { openDetail(currentMeta.type, currentMeta.id); } else if (lastListView === 'livetv') { showView('livetv'); renderLiveTV(); } else if (lastListView === 'browse') { showView('browse'); } else { showView('home'); renderHome(); } };
 $('#player-copy').onclick = () => { if (currentPlay) { window.crimson.copyText(currentPlay.url); toast('Stream link copied'); } };
 let audioGraph = null;
 function teardownBoost() {
@@ -1405,3 +1407,16 @@ window.TorrFlixBack = function () {
   if (others.some(vis)) { showView('home'); renderHome(); return true; }
   return false;
 };
+
+/* ---------- series tracking helpers ---------- */
+function epLabelFromVideoId(videoId) {
+  const p = String(videoId || '').split(':');
+  return p.length >= 3 ? 'S' + p[1] + ' E' + p[2] : '';
+}
+function lastWatchedFor(seriesId) {
+  if (!me || !seriesId) return null;
+  const h = (me.history || []).find((x) => x.type === 'series' && x.id === seriesId && x.videoId);
+  if (!h) return null;
+  const p = String(h.videoId).split(':');
+  return { videoId: h.videoId, season: p.length >= 3 ? p[1] : null, progress: h.progress || 0, duration: h.duration || 0 };
+}
